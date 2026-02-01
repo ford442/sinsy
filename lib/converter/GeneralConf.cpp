@@ -43,8 +43,11 @@
 #include "util_log.h"
 #include "util_converter.h"
 #include "StringTokenizer.h"
+#include "Configurations.h"
 #include <map>
+#include <set>
 #include <fstream>
+#include <algorithm>
 
 namespace sinsy
 {
@@ -55,6 +58,7 @@ public:
     typedef std::map<std::string, std::vector<PhonemeInfo> > PhonemeMap;
     PhonemeMap phonemeMap;
     std::string silPhoneme;
+    std::set<std::string> vowels;
 
     Impl() : silPhoneme("sil") {}
 };
@@ -70,6 +74,23 @@ GeneralConf::~GeneralConf()
 
 bool GeneralConf::read(const std::string& table, const std::string& conf, const std::string& macron)
 {
+    // Read config file
+    Configurations config;
+    if (!config.read(conf)) {
+        ERR_MSG("Cannot read config file : " << conf);
+        return false;
+    }
+
+    std::string vowelsStr = config.get("VOWELS");
+    if (!vowelsStr.empty()) {
+        StringTokenizer st(vowelsStr, ",");
+        for (size_t i = 0; i < st.size(); ++i) {
+            std::string v = st.at(i);
+            // trim spaces if any (though StringTokenizer might not, assuming no spaces in config)
+            impl->vowels.insert(v);
+        }
+    }
+
     std::ifstream ifs(table.c_str());
     if (!ifs) {
         ERR_MSG("Cannot open " << table);
@@ -84,8 +105,12 @@ bool GeneralConf::read(const std::string& table, const std::string& conf, const 
         std::string word = tokenizer.at(0);
         std::vector<PhonemeInfo> phonemes;
         for (size_t i = 1; i < tokenizer.size(); ++i) {
-            // Assuming all phonemes are consonants for simplicity. This can be improved.
-            phonemes.push_back(PhonemeInfo(PhonemeInfo::TYPE_CONSONANT, tokenizer.at(i)));
+            std::string p = tokenizer.at(i);
+            std::string type = PhonemeInfo::TYPE_CONSONANT;
+            if (impl->vowels.find(p) != impl->vowels.end()) {
+                type = PhonemeInfo::TYPE_VOWEL;
+            }
+            phonemes.push_back(PhonemeInfo(type, p));
         }
         impl->phonemeMap[word] = phonemes;
     }
@@ -100,7 +125,7 @@ bool GeneralConf::convert(const std::string& enc, ConvertableList::iterator begi
 
         GeneralConf::Impl::PhonemeMap::const_iterator mapItr = impl->phonemeMap.find(lyric);
         if (mapItr != impl->phonemeMap.end()) {
-            convertable->addInfo(mapItr->second, "", "");
+            convertable->addInfo(mapItr->second, "ENG", "");
         }
     }
     return true;
